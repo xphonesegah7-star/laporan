@@ -1,0 +1,348 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with isolated PII access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name shown in report preparer defaults."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Verified account email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "BudgetPlan": {
+      "title": "BudgetPlan",
+      "description": "Pos anggaran atau periode laporan penggunaan anggaran.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID pemilik pos anggaran."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nama pos anggaran atau kegiatan."
+        },
+        "period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Periode anggaran (mis. November 2026)."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "description": "Kode pos anggaran opsional."
+        },
+        "allocatedAmount": {
+          "type": "number",
+          "description": "Pagu anggaran dalam Rupiah (>= 0)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "description": "Status siklus pos anggaran."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Catatan pos anggaran."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "period",
+        "code",
+        "allocatedAmount",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BudgetEntry": {
+      "title": "BudgetEntry",
+      "description": "Catatan pengeluaran dari bahan kwitansi atau nota dengan alur draft.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "budgetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entryStatus": {
+          "type": "string",
+          "enum": ["draft", "verified", "reported"],
+          "description": "Status item: draft masuk, siap lapor, atau final di laporan."
+        },
+        "reportId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$",
+          "description": "ID laporan final saat status menjadi reported."
+        },
+        "docType": {
+          "type": "string",
+          "enum": ["kwitansi", "nota", "struk", "lainnya"],
+          "description": "Jenis bukti transaksi."
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "transactionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "vendor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["tunai", "transfer", "kartu", "qris"]
+        },
+        "attachmentName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "attachmentSize": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "budgetId",
+        "entryStatus",
+        "reportId",
+        "docType",
+        "receiptNumber",
+        "transactionDate",
+        "vendor",
+        "description",
+        "category",
+        "amount",
+        "paymentMethod",
+        "attachmentName",
+        "attachmentSize",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReportBatch": {
+      "title": "ReportBatch",
+      "description": "Arsip laporan penggunaan anggaran yang telah difinalisasi.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "budgetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "period": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "preparerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "approverName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["finalized"]
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "budgetId",
+        "reportNumber",
+        "title",
+        "period",
+        "preparerName",
+        "approverName",
+        "totalAmount",
+        "itemCount",
+        "status",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "BudgetCategory": {
+      "title": "BudgetCategory",
+      "description": "Kategori anggaran kustom milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "description", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents restricted to the owning user."
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/BudgetPlan" },
+      "description": "Top-level budget plans owned by authenticated users."
+    },
+    "/budgets/{budgetId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/BudgetEntry" },
+      "description": "Receipt and expense note line items belonging to a budget plan, starting in draft."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportBatch" },
+      "description": "Finalized budget usage reports."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/BudgetCategory" },
+      "description": "User-defined budget expense categories."
+    }
+  }
+}
