@@ -9,24 +9,16 @@ service cloud.firestore {
     }
 
     // Shared Hardened Primitives
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
     function isValidOptionalId(id) {
       return id is string && id.size() <= 128 && (id == '' || id.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    function isValidOwnerString(ownerId) {
+      return ownerId is string && ownerId.size() >= 1 && ownerId.size() <= 128;
     }
 
     function incoming() {
@@ -37,9 +29,10 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isBudgetOwner(budgetId) {
-      return exists(/databases/$(database)/documents/budgets/$(budgetId)) &&
-        get(/databases/$(database)/documents/budgets/$(budgetId)).data.ownerId == request.auth.uid;
+    function isBudgetBelongsToOwner(budgetId, ownerId) {
+      return isValidId(ownerId) &&
+        exists(/databases/$(database)/documents/budgets/$(budgetId)) &&
+        get(/databases/$(database)/documents/budgets/$(budgetId)).data.ownerId == ownerId;
     }
 
     function isBudgetActive(budgetId) {
@@ -47,18 +40,6 @@ service cloud.firestore {
     }
 
     // Entity Validation Helpers
-    function isValidUserProfile(data, userId) {
-      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
-        isValidId(data.uid) &&
-        data.uid == userId &&
-        data.uid == request.auth.uid &&
-        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
     function isValidBudgetPlan(data) {
       return data.keys().hasAll([
           'ownerId', 'title', 'period', 'code', 'allocatedAmount', 'status', 'notes', 'createdAt', 'updatedAt'
@@ -67,7 +48,6 @@ service cloud.firestore {
           'ownerId', 'title', 'period', 'code', 'allocatedAmount', 'status', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
         data.period is string && data.period.size() >= 1 && data.period.size() <= 40 &&
         data.code is string && data.code.size() <= 32 &&
@@ -93,7 +73,6 @@ service cloud.firestore {
           'attachmentSize', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
         isValidId(data.budgetId) &&
         data.budgetId == budgetId &&
         data.entryStatus in ['draft', 'verified', 'reported'] &&
@@ -128,7 +107,6 @@ service cloud.firestore {
           'status', 'notes', 'createdAt'
         ]) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
         isValidId(data.budgetId) &&
         data.reportNumber is string && data.reportNumber.size() >= 1 && data.reportNumber.size() <= 40 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
@@ -148,48 +126,28 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'name', 'description', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['ownerId', 'name', 'description', 'createdAt', 'updatedAt']) &&
         isValidId(data.ownerId) &&
-        data.ownerId == request.auth.uid &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
         data.description is string && data.description.size() <= 200 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    // Users Collection (PII strictly isolated to owner)
+    // Users Collection Disabled (No Google Login / PII stored)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
-      allow create: if isVerifiedUser() &&
-        isValidId(userId) &&
-        isOwner(userId) &&
-        isValidUserProfile(incoming(), userId) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(userId) &&
-        isOwner(userId) &&
-        isValidUserProfile(incoming(), userId) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
-      allow delete: if false;
+      allow read, write: if false;
     }
 
-    // Budgets Collection (Full CRUD)
+    // Budgets Collection (Full CRUD, workspace-scoped)
     match /budgets/{budgetId} {
-      allow get: if isSignedIn() && isValidId(budgetId) && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isVerifiedUser() &&
-        isValidId(budgetId) &&
+      allow get: if isValidId(budgetId) && isValidId(existing().ownerId);
+      allow list: if isValidOwnerString(resource.data.ownerId);
+      allow create: if isValidId(budgetId) &&
         isValidBudgetPlan(incoming()) &&
         incoming().status == 'active' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(budgetId) &&
+      allow update: if isValidId(budgetId) &&
         isValidBudgetPlan(incoming()) &&
-        existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
@@ -203,38 +161,31 @@ service cloud.firestore {
             'status', 'updatedAt'
           ]) && incoming().status in ['active', 'closed'])
         );
-      allow delete: if isVerifiedUser() &&
-        isValidId(budgetId) &&
-        existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(budgetId) && isValidId(existing().ownerId);
 
       // Receipt / Expense Note Entries Subcollection (Full CRUD)
       match /entries/{entryId} {
-        allow get: if isSignedIn() &&
-          isValidId(budgetId) &&
+        allow get: if isValidId(budgetId) &&
           isValidId(entryId) &&
-          existing().ownerId == request.auth.uid &&
-          isBudgetOwner(budgetId);
-        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-        allow create: if isVerifiedUser() &&
-          isValidId(budgetId) &&
+          isBudgetBelongsToOwner(budgetId, existing().ownerId);
+        allow list: if isValidOwnerString(resource.data.ownerId);
+        allow create: if isValidId(budgetId) &&
           isValidId(entryId) &&
           isValidBudgetEntry(incoming(), budgetId) &&
           incoming().entryStatus == 'draft' &&
           incoming().reportId == '' &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
-          isBudgetOwner(budgetId) &&
+          isBudgetBelongsToOwner(budgetId, incoming().ownerId) &&
           isBudgetActive(budgetId);
-        allow update: if isVerifiedUser() &&
-          isValidId(budgetId) &&
+        allow update: if isValidId(budgetId) &&
           isValidId(entryId) &&
           isValidBudgetEntry(incoming(), budgetId) &&
-          existing().ownerId == request.auth.uid &&
           incoming().ownerId == existing().ownerId &&
           incoming().budgetId == existing().budgetId &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
-          isBudgetOwner(budgetId) &&
+          isBudgetBelongsToOwner(budgetId, existing().ownerId) &&
           isBudgetActive(budgetId) && (
             // Action: Edit receipt/note details while in draft or verified
             (existing().entryStatus != 'reported' &&
@@ -255,7 +206,7 @@ service cloud.firestore {
               ]) && incoming().entryStatus == 'reported' &&
                 isValidId(incoming().reportId) &&
                 existsAfter(/databases/$(database)/documents/reports/$(incoming().reportId)) &&
-                getAfter(/databases/$(database)/documents/reports/$(incoming().reportId)).data.ownerId == request.auth.uid &&
+                getAfter(/databases/$(database)/documents/reports/$(incoming().reportId)).data.ownerId == existing().ownerId &&
                 getAfter(/databases/$(database)/documents/reports/$(incoming().reportId)).data.budgetId == budgetId) ||
             // Action: Revert to verified atomically when parent finalized report is deleted
             (existing().entryStatus == 'reported' &&
@@ -265,11 +216,9 @@ service cloud.firestore {
                 'entryStatus', 'reportId', 'updatedAt'
               ]) && incoming().entryStatus == 'verified' && incoming().reportId == '')
           );
-        allow delete: if isVerifiedUser() &&
-          isValidId(budgetId) &&
+        allow delete: if isValidId(budgetId) &&
           isValidId(entryId) &&
-          existing().ownerId == request.auth.uid &&
-          isBudgetOwner(budgetId) && (
+          isBudgetBelongsToOwner(budgetId, existing().ownerId) && (
             (existing().entryStatus != 'reported' && isBudgetActive(budgetId)) ||
             !existsAfter(/databases/$(database)/documents/budgets/$(budgetId))
           );
@@ -278,18 +227,15 @@ service cloud.firestore {
 
     // Finalized Reports Archive (Full CRUD with Atomic Entry Unlink)
     match /reports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId) && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isVerifiedUser() &&
-        isValidId(reportId) &&
+      allow get: if isValidId(reportId) && isValidId(existing().ownerId);
+      allow list: if isValidOwnerString(resource.data.ownerId);
+      allow create: if isValidId(reportId) &&
         isValidReportBatch(incoming()) &&
         incoming().status == 'finalized' &&
         incoming().createdAt == request.time &&
-        isBudgetOwner(incoming().budgetId);
-      allow update: if isVerifiedUser() &&
-        isValidId(reportId) &&
+        isBudgetBelongsToOwner(incoming().budgetId, incoming().ownerId);
+      allow update: if isValidId(reportId) &&
         isValidReportBatch(incoming()) &&
-        existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().budgetId == existing().budgetId &&
         incoming().totalAmount == existing().totalAmount &&
@@ -299,31 +245,24 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'reportNumber', 'title', 'period', 'preparerName', 'approverName', 'notes'
         ]);
-      allow delete: if isVerifiedUser() &&
-        isValidId(reportId) &&
-        existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(reportId) && isValidId(existing().ownerId);
     }
 
     // Custom Budget Categories (Full CRUD)
     match /categories/{categoryId} {
-      allow get: if isSignedIn() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
-      allow create: if isVerifiedUser() &&
-        isValidId(categoryId) &&
+      allow get: if isValidId(categoryId) && isValidId(existing().ownerId);
+      allow list: if isValidOwnerString(resource.data.ownerId);
+      allow create: if isValidId(categoryId) &&
         isValidBudgetCategory(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(categoryId) &&
+      allow update: if isValidId(categoryId) &&
         isValidBudgetCategory(incoming()) &&
-        existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'updatedAt']);
-      allow delete: if isVerifiedUser() &&
-        isValidId(categoryId) &&
-        existing().ownerId == request.auth.uid;
+      allow delete: if isValidId(categoryId) && isValidId(existing().ownerId);
     }
   }
 }

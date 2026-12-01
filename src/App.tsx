@@ -1,15 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  User,
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-} from 'firebase/auth';
-import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -30,7 +23,6 @@ import {
   FileSpreadsheet,
   FileText,
   FolderPlus,
-  LogOut,
   Menu,
   Paperclip,
   Pencil,
@@ -55,10 +47,9 @@ import { DraftSubmitPayload, QuickDraftForm } from './components/QuickDraftForm'
 import { ReceiptPreviewModal } from './components/ReceiptPreviewModal';
 import { ReportEditModal, ReportUpdatePayload } from './components/ReportEditModal';
 import {
+  DEFAULT_WORKSPACE_ID,
   OperationType,
-  auth,
   db,
-  googleProvider,
   handleFirestoreError,
 } from './firebase';
 import {
@@ -94,10 +85,14 @@ type DraftFilterTab = 'all' | 'draft' | 'verified' | 'reported';
 type ReportScopeMode = 'ready_and_final' | 'final_only' | 'all_including_draft';
 
 function WorkspaceApp() {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const workspaceId = DEFAULT_WORKSPACE_ID;
+  const [preparerName, setPreparerName] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('kasdraft_preparer_name') || 'Pengelola Anggaran';
+    } catch {
+      return 'Pengelola Anggaran';
+    }
+  });
 
   const [budgets, setBudgets] = useState<BudgetPlan[]>([]);
   const [budgetsLoaded, setBudgetsLoaded] = useState(false);
@@ -160,55 +155,17 @@ function WorkspaceApp() {
     return () => window.clearTimeout(timer);
   }, [feedbackMessage]);
 
-  // 1. Auth State & User Profile Sync
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      setAuthReady(true);
+    try {
+      window.localStorage.setItem('kasdraft_preparer_name', preparerName);
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }, [preparerName]);
 
-      if (currentUser) {
-        const userRef = doc(db, 'users', currentUser.uid);
-        try {
-          const snap = await getDoc(userRef);
-          const safeName = clampString(
-            currentUser.displayName || currentUser.email?.split('@')[0] || 'Pengguna',
-            FIELD_LIMITS.displayNameMax
-          );
-          const safeEmail = clampString(currentUser.email || '', FIELD_LIMITS.emailMax);
-          if (!snap.exists() && safeEmail) {
-            await setDoc(userRef, {
-              uid: currentUser.uid,
-              displayName: safeName,
-              email: safeEmail,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } else if (snap.exists() && safeEmail) {
-            await updateDoc(userRef, {
-              displayName: safeName,
-              email: safeEmail,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
-        }
-      } else {
-        setBudgets([]);
-        setEntries([]);
-        setReports([]);
-        setSelectedBudgetId('');
-        setBudgetsLoaded(false);
-        setEntriesLoaded(false);
-      }
-    });
-    return () => unsub();
-  }, []);
-
-  // 2. Listen to Budgets owned by authenticated user
+  // 1. Listen to Budgets in workspace
   useEffect(() => {
-    if (!authReady || !user) return;
-    const budgetsQuery = query(collection(db, 'budgets'), where('ownerId', '==', user.uid));
+    const budgetsQuery = query(collection(db, 'budgets'), where('ownerId', '==', workspaceId));
     const unsub = onSnapshot(
       budgetsQuery,
       (snapshot) => {
@@ -244,12 +201,11 @@ function WorkspaceApp() {
       }
     );
     return () => unsub();
-  }, [authReady, user]);
+  }, [workspaceId]);
 
-  // 3. Listen to Reports owned by authenticated user
+  // 2. Listen to Reports in workspace
   useEffect(() => {
-    if (!authReady || !user) return;
-    const reportsQuery = query(collection(db, 'reports'), where('ownerId', '==', user.uid));
+    const reportsQuery = query(collection(db, 'reports'), where('ownerId', '==', workspaceId));
     const unsub = onSnapshot(
       reportsQuery,
       (snapshot) => {
@@ -279,15 +235,11 @@ function WorkspaceApp() {
       }
     );
     return () => unsub();
-  }, [authReady, user]);
+  }, [workspaceId]);
 
-  // 3b. Listen to Custom Categories owned by authenticated user
+  // 2b. Listen to Custom Categories in workspace
   useEffect(() => {
-    if (!authReady || !user) {
-      setCustomCategories([]);
-      return;
-    }
-    const catQuery = query(collection(db, 'categories'), where('ownerId', '==', user.uid));
+    const catQuery = query(collection(db, 'categories'), where('ownerId', '==', workspaceId));
     const unsub = onSnapshot(
       catQuery,
       (snapshot) => {
@@ -310,11 +262,11 @@ function WorkspaceApp() {
       }
     );
     return () => unsub();
-  }, [authReady, user]);
+  }, [workspaceId]);
 
-  // 4. Listen to Entries for selected Budget
+  // 3. Listen to Entries for selected Budget
   useEffect(() => {
-    if (!authReady || !user || !selectedBudgetId) {
+    if (!selectedBudgetId) {
       setEntries([]);
       setEntriesLoaded(true);
       setSelectedEntryIds([]);
@@ -322,7 +274,7 @@ function WorkspaceApp() {
     }
     setEntriesLoaded(false);
     const entriesPath = `budgets/${selectedBudgetId}/entries`;
-    const entriesQuery = query(collection(db, entriesPath), where('ownerId', '==', user.uid));
+    const entriesQuery = query(collection(db, entriesPath), where('ownerId', '==', workspaceId));
     const unsub = onSnapshot(
       entriesQuery,
       (snapshot) => {
@@ -363,7 +315,7 @@ function WorkspaceApp() {
       }
     );
     return () => unsub();
-  }, [authReady, user, selectedBudgetId]);
+  }, [workspaceId, selectedBudgetId]);
 
   const activeBudget = useMemo(
     () => budgets.find((b) => b.id === selectedBudgetId) || null,
@@ -468,28 +420,7 @@ function WorkspaceApp() {
   }, [customCategories]);
 
   // Handlers
-  const handleSignIn = async () => {
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setAuthError(
-        err instanceof Error && err.message.includes('popup-closed')
-          ? 'Jendela login ditutup sebelum selesai.'
-          : 'Gagal masuk dengan Google. Silakan coba lagi.'
-      );
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleSignOut = async () => {
-    await signOut(auth);
-  };
-
   const handleSaveBudget = async (payload: BudgetFormPayload, existing?: BudgetPlan | null) => {
-    if (!user) return;
     setIsSaving(true);
     try {
       if (existing) {
@@ -507,7 +438,7 @@ function WorkspaceApp() {
         const newId = createFirestoreId('pos');
         const path = `budgets/${newId}`;
         await setDoc(doc(db, 'budgets', newId), {
-          ownerId: user.uid,
+          ownerId: workspaceId,
           title: payload.title,
           period: payload.period,
           code: payload.code,
@@ -549,16 +480,15 @@ function WorkspaceApp() {
   };
 
   const handleDeleteBudget = async (budget: BudgetPlan) => {
-    if (!user) return;
     setIsSaving(true);
     const budgetPath = `budgets/${budget.id}`;
     try {
       const entriesSnap = await getDocs(
-        query(collection(db, `budgets/${budget.id}/entries`), where('ownerId', '==', user.uid))
+        query(collection(db, `budgets/${budget.id}/entries`), where('ownerId', '==', workspaceId))
       ).catch((err) => handleFirestoreError(err, OperationType.LIST, `budgets/${budget.id}/entries`));
 
       const reportsSnap = await getDocs(
-        query(collection(db, 'reports'), where('ownerId', '==', user.uid))
+        query(collection(db, 'reports'), where('ownerId', '==', workspaceId))
       ).catch((err) => handleFirestoreError(err, OperationType.LIST, 'reports'));
 
       const budgetReportsToDelete = reportsSnap.docs.filter(
@@ -588,13 +518,13 @@ function WorkspaceApp() {
   };
 
   const handleDuplicateEntry = async (entry: BudgetEntry) => {
-    if (!user || !activeBudget || activeBudget.status === 'closed') return;
+    if (!activeBudget || activeBudget.status === 'closed') return;
     setIsSaving(true);
     const newId = createFirestoreId('kwt');
     const path = `budgets/${activeBudget.id}/entries/${newId}`;
     try {
       await setDoc(doc(db, path), {
-        ownerId: user.uid,
+        ownerId: workspaceId,
         budgetId: activeBudget.id,
         entryStatus: 'draft',
         reportId: '',
@@ -647,7 +577,6 @@ function WorkspaceApp() {
   };
 
   const handleDeleteReport = async (report: ReportBatch) => {
-    if (!user) return;
     const parentBudget = budgets.find((b) => b.id === report.budgetId);
     if (parentBudget && parentBudget.status === 'closed') {
       showNotice('Aktifkan kembali pos anggaran terkait terlebih dahulu untuk membatalkan laporan.');
@@ -658,7 +587,7 @@ function WorkspaceApp() {
     const path = `reports/${report.id}`;
     try {
       const entriesSnap = await getDocs(
-        query(collection(db, `budgets/${report.budgetId}/entries`), where('ownerId', '==', user.uid))
+        query(collection(db, `budgets/${report.budgetId}/entries`), where('ownerId', '==', workspaceId))
       ).catch((err) =>
         handleFirestoreError(err, OperationType.LIST, `budgets/${report.budgetId}/entries`)
       );
@@ -691,13 +620,12 @@ function WorkspaceApp() {
   };
 
   const handleCreateCategory = async (name: string, description: string) => {
-    if (!user) return;
     setIsSaving(true);
     const id = createFirestoreId('cat');
     const path = `categories/${id}`;
     try {
       await setDoc(doc(db, path), {
-        ownerId: user.uid,
+        ownerId: workspaceId,
         name,
         description,
         createdAt: serverTimestamp(),
@@ -742,7 +670,7 @@ function WorkspaceApp() {
   };
 
   const handleCreateDraft = async (payload: DraftSubmitPayload) => {
-    if (!user || !activeBudget) return;
+    if (!activeBudget) return;
     setIsSaving(true);
     const entryId = createFirestoreId('kwt');
     const path = `budgets/${activeBudget.id}/entries/${entryId}`;
@@ -756,7 +684,7 @@ function WorkspaceApp() {
       }
 
       await setDoc(doc(db, path), {
-        ownerId: user.uid,
+        ownerId: workspaceId,
         budgetId: activeBudget.id,
         entryStatus: 'draft',
         reportId: '',
@@ -782,7 +710,7 @@ function WorkspaceApp() {
   };
 
   const handleUpdateEntry = async (entry: BudgetEntry, payload: EntryEditPayload) => {
-    if (!user || !activeBudget) return;
+    if (!activeBudget) return;
     setIsSaving(true);
     const path = `budgets/${activeBudget.id}/entries/${entry.id}`;
     try {
@@ -921,7 +849,7 @@ function WorkspaceApp() {
   };
 
   const handleConfirmFinalize = async (payload: FinalizeReportPayload) => {
-    if (!user || !activeBudget || finalizeCandidates.length === 0) return;
+    if (!activeBudget || finalizeCandidates.length === 0) return;
     setIsSaving(true);
     const reportId = createFirestoreId('rep');
     const reportPath = `reports/${reportId}`;
@@ -930,7 +858,7 @@ function WorkspaceApp() {
     try {
       const batch = writeBatch(db);
       batch.set(doc(db, reportPath), {
-        ownerId: user.uid,
+        ownerId: workspaceId,
         budgetId: activeBudget.id,
         reportNumber: payload.reportNumber,
         title: payload.title,
@@ -993,14 +921,14 @@ function WorkspaceApp() {
   const activeExportEntries =
     printUseFilteredDrafts && activeView === 'drafts' ? filteredEntries : reportPreviewEntries;
 
+  const userDisplayName = preparerName.trim() || 'Pengelola Anggaran';
+
   const resolvedPrintOptions: PrintExportOptions = {
     ...printOptions,
     preparerName:
       printOptions.preparerName ||
       activeArchiveReport?.preparerName ||
-      user?.displayName ||
-      user?.email?.split('@')[0] ||
-      '',
+      userDisplayName,
     approverName: printOptions.approverName || activeArchiveReport?.approverName || '',
   };
 
@@ -1041,120 +969,12 @@ function WorkspaceApp() {
     }
   };
 
-  // Auth loading state
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-          <div className="h-5 w-32 bg-slate-200 rounded animate-pulse" />
-          <div className="h-4 w-64 bg-slate-100 rounded animate-pulse" />
-          <div className="h-10 w-full bg-slate-100 rounded-lg animate-pulse" />
-        </div>
-      </div>
-    );
-  }
-
-  // Unauthenticated Welcome / Sign-In Gate
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <header className="bg-white border-b border-slate-200">
-          <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
-            <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-              KasDraft
-            </span>
-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-              <a href="#alur-kerja" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-                Alur Kerja
-              </a>
-              <a href="#keunggulan" className="hover:text-slate-900 whitespace-nowrap shrink-0">
-                Fitur Utama
-              </a>
-            </nav>
-            <button
-              type="button"
-              onClick={() => void handleSignIn()}
-              disabled={authBusy}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              {authBusy ? 'Menghubungkan...' : 'Masuk dengan Google'}
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-12 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          <div className="lg:col-span-6 space-y-6">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-tight [text-wrap:balance]">
-              Kelola laporan penggunaan anggaran dari tumpukan kwitansi dan nota tanpa ribet.
-            </h1>
-            <p className="text-base text-slate-600 leading-relaxed max-w-xl">
-              Catat setiap bukti pengeluaran masuk ke kotak draft terlebih dahulu. Rapikan nominal,
-              lampirkan foto nota, tandai siap lapor, lalu cetak atau ekspor menjadi laporan resmi.
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleSignIn()}
-                disabled={authBusy}
-                className="px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                {authBusy ? 'Menghubungkan Akun...' : 'Mulai dengan Akun Google'}
-              </button>
-            </div>
-            {authError && (
-              <p className="text-sm text-red-600 font-medium" role="alert">
-                {authError}
-              </p>
-            )}
-          </div>
-
-          <div id="alur-kerja" className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
-            <h2 className="text-sm font-semibold text-slate-900 pb-4 border-b border-slate-100">
-              Alur Sederhana Tiga Tahap
-            </h2>
-            <div id="keunggulan" className="divide-y divide-slate-100">
-              <div className="py-4 flex items-start gap-4">
-                <span className="font-mono text-xs font-semibold text-slate-500 pt-0.5">01.</span>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Input Cepat Masuk Draft</h3>
-                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                    Masukkan nomor kwitansi, toko, uraian, nominal, serta foto nota satu per satu ke antrean draft tanpa takut langsung mengunci laporan.
-                  </p>
-                </div>
-              </div>
-              <div className="py-4 flex items-start gap-4">
-                <span className="font-mono text-xs font-semibold text-slate-500 pt-0.5">02.</span>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Periksa &amp; Tandai Siap Lapor</h3>
-                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                    Koreksi nominal atau kategori dengan mudah, lihat pantauan pagu real-time, lalu pilih bukti yang sudah valid.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-4 flex items-start gap-4">
-                <span className="font-mono text-xs font-semibold text-slate-500 pt-0.5">03.</span>
-                <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Finalisasi, Cetak PDF, &amp; Ekspor CSV</h3>
-                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                    Terbitkan nomor laporan resmi dengan rekap per kategori, format siap cetak lengkap dengan kolom tanda tangan, dan unduhan CSV.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
   const navItems: { id: AppView; label: string }[] = [
     { id: 'overview', label: 'Ringkasan' },
     { id: 'drafts', label: 'Draft Masuk' },
     { id: 'report', label: 'Laporan Anggaran' },
     { id: 'archive', label: 'Arsip Final' },
   ];
-
-  const userDisplayName = user.displayName || user.email?.split('@')[0] || 'Pengguna';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -1258,7 +1078,7 @@ function WorkspaceApp() {
           />
         )}
 
-        {/* Sidebar Navigation (Pos Anggaran & Akun) */}
+        {/* Sidebar Navigation (Pos Anggaran & Pengaturan) */}
         <aside
           className={`${
             mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -1342,7 +1162,7 @@ function WorkspaceApp() {
             )}
           </div>
 
-          {/* Sidebar Tools & Account Footer */}
+          {/* Sidebar Tools & Preparer Footer */}
           <div className="p-4 border-t border-slate-100 bg-slate-50/70 space-y-3">
             <button
               type="button"
@@ -1362,18 +1182,21 @@ function WorkspaceApp() {
             </button>
 
             <div className="pt-2 border-t border-slate-200/70">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 truncate">{userDisplayName}</p>
-                <p className="text-xs text-slate-500 truncate">{user.email}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSignOut()}
-                className="mt-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+              <label
+                htmlFor="sidebar-preparer-name"
+                className="block text-[11px] font-medium text-slate-500 mb-1"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Keluar Akun</span>
-              </button>
+                Nama Penyusun Default
+              </label>
+              <input
+                id="sidebar-preparer-name"
+                type="text"
+                maxLength={FIELD_LIMITS.displayNameMax}
+                value={preparerName}
+                onChange={(e) => setPreparerName(e.target.value)}
+                placeholder="Pengelola Anggaran"
+                className="w-full px-2.5 py-1.5 text-xs text-slate-800 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-slate-900"
+              />
             </div>
           </div>
         </aside>

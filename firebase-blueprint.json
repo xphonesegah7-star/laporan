@@ -1,43 +1,5 @@
 {
   "entities": {
-    "UserProfile": {
-      "title": "UserProfile",
-      "description": "Authenticated user profile with isolated PII access.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the user."
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100,
-          "description": "Display name shown in report preparer defaults."
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 150,
-          "description": "Verified account email address."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server update timestamp."
-        }
-      },
-      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
-    },
     "BudgetPlan": {
       "title": "BudgetPlan",
       "description": "Pos anggaran atau periode laporan penggunaan anggaran.",
@@ -48,7 +10,7 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "UID pemilik pos anggaran."
+          "description": "ID ruang kerja pemilik pos anggaran."
         },
         "title": {
           "type": "string",
@@ -292,7 +254,7 @@
     },
     "BudgetCategory": {
       "title": "BudgetCategory",
-      "description": "Kategori anggaran kustom milik pengguna.",
+      "description": "Kategori anggaran kustom ruang kerja.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -324,13 +286,9 @@
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user profile documents restricted to the owning user."
-    },
     "/budgets/{budgetId}": {
       "schema": { "$ref": "#/entities/BudgetPlan" },
-      "description": "Top-level budget plans owned by authenticated users."
+      "description": "Top-level budget plans scoped by workspace ownerId without requiring Google login."
     },
     "/budgets/{budgetId}/entries/{entryId}": {
       "schema": { "$ref": "#/entities/BudgetEntry" },
@@ -342,7 +300,7 @@
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/BudgetCategory" },
-      "description": "User-defined budget expense categories."
+      "description": "Workspace-defined budget expense categories."
     }
   }
 }

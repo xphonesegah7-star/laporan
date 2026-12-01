@@ -17,20 +17,15 @@ export interface DirtyDozenCase {
 export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
   {
     id: 'DD-01',
-    name: 'Identity Spoofing on Budget Create',
-    targetPath: '/budgets/budget_spoof_1',
-    operation: 'create',
+    name: 'Workspace Owner Mutation on Budget Update',
+    targetPath: '/budgets/budget_1',
+    operation: 'update',
     expectedResult: 'PERMISSION_DENIED',
     payload: {
-      ownerId: 'victim_user_uid',
-      title: 'Anggaran Palsu',
-      period: 'November 2026',
-      code: 'POS-999',
-      allocatedAmount: 10000000,
-      status: 'active',
-      notes: '',
+      ownerId: 'hijacked_workspace_id',
+      title: 'Anggaran Diubah',
     },
-    enforcingGuard: 'isValidBudgetPlan: data.ownerId == request.auth.uid',
+    enforcingGuard: 'allow update: incoming().ownerId == existing().ownerId',
   },
   {
     id: 'DD-02',
@@ -39,7 +34,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     operation: 'create',
     expectedResult: 'PERMISSION_DENIED',
     payload: {
-      ownerId: 'attacker_uid',
+      ownerId: 'ruang-kerja-utama',
       budgetId: 'budget_1',
       entryStatus: 'draft',
       reportId: '',
@@ -60,15 +55,14 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
   },
   {
     id: 'DD-03',
-    name: 'Unverified Email Bypass',
-    targetPath: '/budgets/budget_unverified',
+    name: 'Invalid Workspace Owner ID Format',
+    targetPath: '/budgets/budget_bad_owner',
     operation: 'create',
     expectedResult: 'PERMISSION_DENIED',
     payload: {
-      authTokenEmailVerified: false,
-      ownerId: 'attacker_uid',
+      ownerId: 'invalid workspace id$$',
     },
-    enforcingGuard: 'isVerifiedUser: request.auth.token.email_verified == true',
+    enforcingGuard: "isValidBudgetPlan: isValidId(data.ownerId)",
   },
   {
     id: 'DD-04',
@@ -103,7 +97,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
       budgetId: 'missing_budget_999',
       entryStatus: 'draft',
     },
-    enforcingGuard: 'isBudgetOwner(budgetId): exists(...) && get(...).data.ownerId == request.auth.uid',
+    enforcingGuard: 'isBudgetBelongsToOwner(budgetId, incoming().ownerId)',
   },
   {
     id: 'DD-07',
@@ -115,7 +109,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
       amount: 99999999,
       entryStatus: 'draft',
     },
-    enforcingGuard: "allow update: existing().entryStatus != 'reported'",
+    enforcingGuard: "allow update: existing().entryStatus != 'reported' (unless parent report deleted)",
   },
   {
     id: 'DD-08',
@@ -153,22 +147,22 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
   },
   {
     id: 'DD-11',
-    name: 'PII Cross-User Read / Blanket List',
+    name: 'Blocked Users Collection Access',
     targetPath: '/users',
     operation: 'list',
     expectedResult: 'PERMISSION_DENIED',
     payload: {},
-    enforcingGuard: 'match /users/{userId}: allow list: if false;',
+    enforcingGuard: 'match /users/{userId}: allow read, write: if false;',
   },
   {
     id: 'DD-12',
-    name: 'Finalized Report Archive Modification',
+    name: 'Finalized Report Financial Tampering',
     targetPath: '/reports/report_final_1',
     operation: 'update',
     expectedResult: 'PERMISSION_DENIED',
     payload: {
       totalAmount: 1,
     },
-    enforcingGuard: 'match /reports/{reportId}: allow update: if false; allow delete: if false;',
+    enforcingGuard: 'allow update: incoming().totalAmount == existing().totalAmount && affectedKeys().hasOnly([...])',
   },
 ];
